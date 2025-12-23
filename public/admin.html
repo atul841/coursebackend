@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Admin Dashboard</title>
+
+  <style>
+    body{
+      font-family: "Segoe UI", Arial, sans-serif;
+      background:#f4f6f8;
+      padding:30px;
+      color:#111827;
+    }
+
+    h2{
+      margin-bottom:20px;
+      font-size:26px;
+    }
+
+    .top-bar{
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      margin-bottom:20px;
+      flex-wrap:wrap;
+      gap:12px;
+    }
+
+    .filters{
+      display:flex;
+      gap:10px;
+      align-items:center;
+      flex-wrap:wrap;
+    }
+
+    input{
+      padding:8px 10px;
+      border-radius:6px;
+      border:1px solid #ccc;
+      font-size:14px;
+    }
+
+    .btn{
+      padding:8px 16px;
+      border:none;
+      border-radius:6px;
+      background:#16a34a;
+      color:#fff;
+      font-size:14px;
+      cursor:pointer;
+    }
+
+    .btn.download{
+      background:#2563eb;
+    }
+
+    table{
+      width:100%;
+      border-collapse:collapse;
+      background:#ffffff;
+      box-shadow:0 10px 25px rgba(0,0,0,0.08);
+      border-radius:10px;
+      overflow:hidden;
+    }
+
+    th, td{
+      padding:14px;
+      border-bottom:1px solid #e5e7eb;
+      text-align:left;
+      font-size:14px;
+    }
+
+    th{
+      background:#111827;
+      color:#ffffff;
+      font-weight:600;
+    }
+
+    tr:hover{
+      background:#f9fafb;
+    }
+
+    .paid{ color:#16a34a; font-weight:600; }
+    .unpaid{ color:#dc2626; font-weight:600; }
+  </style>
+</head>
+<body>
+
+<h2 style="text-align:center;">Admin Course Dashboard</h2>
+
+<div class="top-bar">
+  <div class="filters">
+    <label>From:</label>
+    <input type="date" id="fromDate">
+
+    <label>To:</label>
+    <input type="date" id="toDate">
+
+    <label>Name:</label>
+    <input type="text" id="filterName" placeholder="Search Name">
+
+    <label>Mobile:</label>
+    <input type="text" id="filterPhone" placeholder="Mobile">
+
+    <button class="btn" onclick="applyFilter()">Filter</button>
+  </div>
+
+  <button class="btn download" onclick="downloadCSV()">Download CSV</button>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Date</th>
+      <th>Name</th>
+      <th>Mobile</th>
+      <th>Email</th>
+      <th>Course</th>
+      <th>Amount</th>
+      <th>Payment</th>
+      <th>Action</th>
+    </tr>
+  </thead>
+  <tbody id="data"></tbody>
+</table>
+
+<script>
+let allUsers = [];
+
+/* LOAD USERS */
+fetch("/admin/users")
+  .then(res => res.json())
+  .then(users => {
+    allUsers = users;
+    renderTable(users);
+  });
+
+/* RENDER TABLE */
+function renderTable(users){
+  data.innerHTML = users.map(u => `
+    <tr>
+      <td>${new Date(u.createdAt).toLocaleDateString()}</td>
+      <td>${u.name || "-"}</td>
+      <td>${u.phone || "-"}</td>
+      <td>${u.email || "-"}</td>
+      <td>${u.courseTitle || "-"}</td>
+      <td>₹${u.amount || 0}</td>
+      <td class="${u.paymentStatus === 'PAID' ? 'paid' : 'unpaid'}">
+        ${u.paymentStatus === 'PAID' ? 'PAID' : 'UNPAID'}
+      </td>
+      <td>
+        ${u.paymentStatus !== "PAID"
+          ? `<button class="btn" onclick="markPaid('${u.email}')">Mark Paid</button>`
+          : "✔ Paid"}
+      </td>
+    </tr>
+  `).join("");
+}
+
+/* MARK PAID */
+function markPaid(email){
+  fetch("/admin/pay",{
+    method:"POST",
+    headers:{ "Content-Type":"application/json" },
+    body:JSON.stringify({ email })
+  }).then(() => location.reload());
+}
+
+/* APPLY FILTERS */
+function applyFilter(){
+  const from = document.getElementById("fromDate").value;
+  const to = document.getElementById("toDate").value;
+  const name = document.getElementById("filterName").value.trim().toLowerCase();
+  const phone = document.getElementById("filterPhone").value.trim();
+
+  let filtered = allUsers;
+
+  if(from){
+    filtered = filtered.filter(u =>
+      new Date(u.createdAt) >= new Date(from)
+    );
+  }
+
+  if(to){
+    filtered = filtered.filter(u =>
+      new Date(u.createdAt) <= new Date(to + "T23:59:59")
+    );
+  }
+
+  // ✅ NAME FILTER
+  if(name){
+    filtered = filtered.filter(u =>
+      u.name && u.name.toLowerCase().includes(name)
+    );
+  }
+
+  // MOBILE FILTER
+  if(phone){
+    filtered = filtered.filter(u =>
+      u.phone && u.phone.includes(phone)
+    );
+  }
+
+  renderTable(filtered);
+}
+
+/* DOWNLOAD CSV */
+function downloadCSV(){
+  let csv = "Date,Name,Mobile,Email,Course,Amount,Payment\n";
+
+  allUsers.forEach(u => {
+    csv += `${new Date(u.createdAt).toLocaleDateString()},${u.name},${u.phone},${u.email},${u.courseTitle},${u.amount},${u.paymentStatus}\n`;
+  });
+
+  const blob = new Blob([csv], { type: "text/csv" });
+  const url = window.URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "course-enrollments.csv";
+  a.click();
+
+  window.URL.revokeObjectURL(url);
+}
+</script>
+
+<script>
+/* ================= ADMIN LOGIN PROTECTION ================= */
+(function adminAuth(){
+  const ADMIN_ID = "admin";
+  const ADMIN_PASS = "admin123";
+
+  if (sessionStorage.getItem("adminLoggedIn") === "true") return;
+
+  const id = prompt("Enter Admin ID:");
+  const pass = prompt("Enter Admin Password:");
+
+  if (id === ADMIN_ID && pass === ADMIN_PASS) {
+    sessionStorage.setItem("adminLoggedIn", "true");
+    alert("✅ Welcome Admin");
+  } else {
+    alert("❌ Invalid Admin Credentials");
+    window.location.href = "/";
+  }
+})();
+</script>
+
+</body>
+</html>
